@@ -13,8 +13,16 @@
 /.next/
 /out/
 
-# production
-/build
+# electron dist
+/dist
+
+# database
+/data/*.db
+/data/*.db-shm
+/data/*.db-wal
+
+# icon build artifacts
+/build/icon.iconset
 
 # misc
 .DS_Store

@@ -1,101 +1,270 @@
-import Image from "next/image";
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import WelcomeScreen from '@/components/onboarding/WelcomeScreen';
+import AssessmentScreen from '@/components/onboarding/AssessmentScreen';
+import GameHub from '@/components/dashboard/GameHub';
+import WordBuilder from '@/components/games/WordBuilder';
+import SightWordNinja from '@/components/games/SightWordNinja';
+import SpellingBee from '@/components/games/SpellingBee';
+import StoryQuest from '@/components/games/StoryQuest';
+import RhymeTime from '@/components/games/RhymeTime';
+import SentenceBuilder from '@/components/games/SentenceBuilder';
+import GameComplete from '@/components/games/GameComplete';
+import Confetti from '@/components/ui/Confetti';
+import type { Player, GameType } from '@/types';
+
+type Screen =
+  | 'welcome'
+  | 'assessment'
+  | 'hub'
+  | 'word-builder'
+  | 'sight-word-ninja'
+  | 'spelling-bee'
+  | 'story-quest'
+  | 'rhyme-time'
+  | 'sentence-builder'
+  | 'game-complete';
+
+interface GameResult {
+  score: number;
+  accuracy: number;
+  wordsCorrect: number;
+  wordsAttempted: number;
+  xpEarned: number;
+  leveledUp: boolean;
+  newLevel: number;
+  gameType: GameType;
+  timeSpent: number;
+}
 
 export default function Home() {
-  return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-8 row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="https://nextjs.org/icons/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-semibold">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+  const [screen, setScreen] = useState<Screen>('welcome');
+  const [player, setPlayer] = useState<Player | null>(null);
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [lastGameResult, setLastGameResult] = useState<GameResult | null>(null);
+  const [loading, setLoading] = useState(true);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="https://nextjs.org/icons/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const savedPlayerId = localStorage.getItem('readingAdventurePlayerId');
+    if (savedPlayerId) {
+      fetchPlayer(savedPlayerId);
+    } else {
+      setLoading(false);
+    }
+  }, []);
+
+  const fetchPlayer = async (id: string) => {
+    try {
+      const res = await fetch(`/api/players/${id}`);
+      const data = await res.json();
+      if (data.player) {
+        setPlayer(camelCasePlayer(data.player));
+        setScreen('hub');
+      }
+    } catch (e) {
+      console.error('Failed to fetch player:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const camelCasePlayer = (p: Record<string, unknown>): Player => ({
+    id: p.id as number,
+    name: p.name as string,
+    avatar: p.avatar as string,
+    avatarColor: (p.avatar_color || p.avatarColor) as string,
+    grade: p.grade as number,
+    readingLevel: (p.reading_level || p.readingLevel) as number,
+    xp: p.xp as number,
+    totalXp: (p.total_xp || p.totalXp) as number,
+    currentWorld: (p.current_world || p.currentWorld) as number,
+    createdAt: (p.created_at || p.createdAt) as string,
+  });
+
+  const handlePlayerCreated = (newPlayer: Player) => {
+    setPlayer(newPlayer);
+    localStorage.setItem('readingAdventurePlayerId', String(newPlayer.id));
+    setScreen('assessment');
+  };
+
+  const handleAssessmentComplete = async (startingLevel: number) => {
+    if (player) {
+      setPlayer({ ...player, readingLevel: startingLevel });
+    }
+    setShowConfetti(true);
+    setTimeout(() => {
+      setShowConfetti(false);
+      setScreen('hub');
+    }, 2000);
+  };
+
+  const handleStartGame = (gameType: GameType) => {
+    setScreen(gameType as Screen);
+  };
+
+  const handleGameComplete = useCallback(async (result: GameResult) => {
+    setLastGameResult(result);
+
+    try {
+      const res = await fetch('/api/game-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId: player?.id,
+          gameType: result.gameType,
+          score: result.score,
+          accuracy: result.accuracy,
+          timeSpent: result.timeSpent,
+          difficultyLevel: player?.readingLevel || 1,
+          wordsAttempted: result.wordsAttempted,
+          wordsCorrect: result.wordsCorrect,
+        }),
+      });
+      const data = await res.json();
+
+      if (data.leveledUp) {
+        setShowConfetti(true);
+        setTimeout(() => setShowConfetti(false), 3000);
+      }
+
+      setLastGameResult(prev => prev ? {
+        ...prev,
+        xpEarned: data.xpEarned,
+        leveledUp: data.leveledUp,
+        newLevel: data.newLevel,
+      } : null);
+
+      if (player) {
+        setPlayer({
+          ...player,
+          totalXp: data.newTotalXp,
+          readingLevel: data.newLevel,
+          xp: player.xp + data.xpEarned,
+        });
+      }
+    } catch (e) {
+      console.error('Failed to save game session:', e);
+    }
+
+    setScreen('game-complete');
+  }, [player]);
+
+  const handleBackToHub = () => {
+    setScreen('hub');
+    setLastGameResult(null);
+  };
+
+  const handleSwitchPlayer = () => {
+    localStorage.removeItem('readingAdventurePlayerId');
+    setPlayer(null);
+    setScreen('welcome');
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
+          className="text-6xl"
+        >
+          {'\uD83D\uDCDA'}
+        </motion.div>
+      </div>
+    );
+  }
+
+  return (
+    <main className="min-h-screen">
+      <Confetti active={showConfetti} />
+
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={screen}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -20 }}
+          transition={{ duration: 0.3 }}
+        >
+          {screen === 'welcome' && (
+            <WelcomeScreen onPlayerCreated={handlePlayerCreated} />
+          )}
+
+          {screen === 'assessment' && player && (
+            <AssessmentScreen
+              player={player}
+              onComplete={handleAssessmentComplete}
             />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:min-w-44"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-6 flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+          )}
+
+          {screen === 'hub' && player && (
+            <GameHub
+              player={player}
+              onStartGame={handleStartGame}
+              onSwitchPlayer={handleSwitchPlayer}
+            />
+          )}
+
+          {screen === 'word-builder' && player && (
+            <WordBuilder
+              level={player.readingLevel}
+              onComplete={handleGameComplete}
+              onBack={handleBackToHub}
+            />
+          )}
+
+          {screen === 'sight-word-ninja' && player && (
+            <SightWordNinja
+              level={player.readingLevel}
+              onComplete={handleGameComplete}
+              onBack={handleBackToHub}
+            />
+          )}
+
+          {screen === 'spelling-bee' && player && (
+            <SpellingBee
+              level={player.readingLevel}
+              onComplete={handleGameComplete}
+              onBack={handleBackToHub}
+            />
+          )}
+
+          {screen === 'story-quest' && player && (
+            <StoryQuest
+              level={player.readingLevel}
+              onComplete={handleGameComplete}
+              onBack={handleBackToHub}
+            />
+          )}
+
+          {screen === 'rhyme-time' && player && (
+            <RhymeTime
+              level={player.readingLevel}
+              onComplete={handleGameComplete}
+              onBack={handleBackToHub}
+            />
+          )}
+
+          {screen === 'sentence-builder' && player && (
+            <SentenceBuilder
+              level={player.readingLevel}
+              onComplete={handleGameComplete}
+              onBack={handleBackToHub}
+            />
+          )}
+
+          {screen === 'game-complete' && lastGameResult && (
+            <GameComplete
+              result={lastGameResult}
+              onPlayAgain={() => handleStartGame(lastGameResult.gameType)}
+              onBackToHub={handleBackToHub}
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
+    </main>
   );
 }
